@@ -29,6 +29,12 @@ SITE_DOMAIN="${SITE_DOMAIN,,}"
 if ! getent ahosts "$SITE_DOMAIN" >/dev/null 2>&1; then
   die "دامنه $SITE_DOMAIN هنوز در DNS resolve نمی‌شود. ابتدا رکورد A/AAAA را به IP این سرور وصل کنید و سپس دوباره اجرا کنید."
 fi
+if [[ -d /etc/apache2/sites-enabled ]] && find /etc/apache2/sites-enabled -maxdepth 1 \( -type f -o -type l \) -name '*.conf' -print -quit | grep -q .; then
+  if [[ "${ALLOW_APACHE_VHOST_DOWNTIME:-0}" != 1 ]]; then
+    die "تنظیمات VirtualHost در Apache موجود است. این نصب‌گر فقط دامنه VPN STORE را در Nginx میزبانی می‌کند و سایت‌های Apache را مهاجرت نمی‌دهد. برای حفظ دامنه‌های دیگر نصب را متوقف کنید و آن‌ها را جداگانه به Nginx/Apache reverse proxy منتقل کنید؛ فقط اگر خاموش‌شدنشان را می‌پذیرید ALLOW_APACHE_VHOST_DOWNTIME=1 را صریح تنظیم کنید."
+  fi
+  log "تأیید صریح دریافت شد: VirtualHostهای Apache ممکن است از دسترس خارج شوند."
+fi
 
 log "نصب وابستگی‌های Ubuntu (Docker Engine، Compose، Nginx و Certbot)"
 export DEBIAN_FRONTEND=noninteractive
@@ -206,14 +212,16 @@ ln -sfn "$NGINX_SITE" "$NGINX_LINK"
 nginx -t
 systemctl reload nginx
 
-log "درخواست گواهی HTTPS برای $SITE_DOMAIN"
+CERT_NAME="vpnstore-$SITE_DOMAIN"
+log "درخواست گواهی HTTPS فقط برای $SITE_DOMAIN (نام مستقل: $CERT_NAME)"
 certbot certonly --non-interactive --agree-tos --keep-until-expiring \
-  --email "$SUPPORT_EMAIL" --webroot -w /var/www/html -d "$SITE_DOMAIN"
+  --cert-name "$CERT_NAME" --email "$SUPPORT_EMAIL" --webroot -w /var/www/html -d "$SITE_DOMAIN"
 
 TLS_TMP="$(mktemp)"
 sed \
   -e "s/vpn\.example\.com/$SITE_DOMAIN/g" \
   -e "s/server_name $SITE_DOMAIN www\.$SITE_DOMAIN;/server_name $SITE_DOMAIN;/g" \
+  -e "s#live/$SITE_DOMAIN/#live/$CERT_NAME/#g" \
   "$ROOT_DIR/nginx/vpnstore.conf" >"$TLS_TMP"
 # Preserve installer ownership marker for safe, repeatable re-runs.
 { printf '# Managed by VPN STORE installer.\n'; cat "$TLS_TMP"; } >"$NGINX_SITE"
@@ -221,8 +229,8 @@ rm -f "$TLS_TMP"
 nginx -t
 systemctl reload nginx
 
-log "آزمون تمدید خودکار گواهی و نمایش وضعیت سرویس‌ها"
-certbot renew --dry-run
+log "بررسی گواهی HTTPS فقط برای $SITE_DOMAIN؛ گواهی دامنه‌های دیگر بررسی یا بازنویسی نمی‌شوند."
+openssl x509 -in "/etc/letsencrypt/live/$CERT_NAME/fullchain.pem" -noout -checkhost "$SITE_DOMAIN"
 docker compose ps
 
 cat <<EOF

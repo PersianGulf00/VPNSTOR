@@ -60,7 +60,7 @@ For a fresh Ubuntu 22.04/24.04/25.04/25.10/26.04 server, first copy/clone this p
 sudo SITE_DOMAIN=vpn.example.com SUPPORT_EMAIL=admin@example.com bash scripts/install-ubuntu.sh
 ```
 
-Or run `sudo bash scripts/install-ubuntu.sh` and enter the domain and email when prompted. The script installs Ubuntu's Docker/Compose, Nginx and Certbot packages; generates missing secrets; preserves an existing `.env`; builds and starts the containers; requests an HTTPS certificate; and configures the Nginx reverse proxy. It backs up an existing Nginx site of the same name and never removes Docker volumes. It aborts if the domain does not resolve or HTTPS setup fails. Permit TCP 80/443 in the server firewall before running it; never open PostgreSQL's port publicly.
+Or run `sudo bash scripts/install-ubuntu.sh` and enter the domain and email when prompted. The script installs Ubuntu's Docker/Compose, Nginx and Certbot packages; generates missing secrets; preserves an existing `.env`; builds and starts the containers; requests an HTTPS certificate only for the selected `SITE_DOMAIN`; and configures the Nginx reverse proxy. It does not run a global Certbot renewal check or modify certificates for unrelated domains. It backs up an existing Nginx site of the same name and never removes Docker volumes. It aborts if the domain does not resolve or HTTPS setup fails. Permit TCP 80/443 in the server firewall before running it; never open PostgreSQL's port publicly.
 
 The installer does not register an administrator or enable a VPN provider/payment gateway. Complete the first-admin instructions below and integrate real providers before accepting orders.
 
