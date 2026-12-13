@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vpnstore}
+      POSTGRES_USER: ${POSTGRES_USER:-vpnstore}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vpnstore} -d ${POSTGRES_DB:-vpnstore}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks: [internal]
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vpnstore}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-vpnstore}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      SITE_URL: ${SITE_URL:?Set SITE_URL in .env}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@example.com}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [internal]
+  # Optional TLS reverse proxy. Configure nginx/vpnstore.conf and certificates on the host.
+  # Keep application and database ports private; expose only host Nginx on 80/443.
+networks:
+  internal:
+    driver: bridge
+volumes:
+  pgdata:
