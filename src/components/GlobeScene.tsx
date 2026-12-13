@@ -45,8 +45,12 @@ function makeEarthTexture() {
   const landGradient = ctx.createLinearGradient(0, 120, canvas.width, canvas.height * .8);
   landGradient.addColorStop(0, '#57d7df'); landGradient.addColorStop(.52, '#38a9cb'); landGradient.addColorStop(1, '#2877ad');
   for (const shape of landmasses) {
+    const points = shape.map(([u,v]) => [u * canvas.width, v * canvas.height] as const);
+    const midpoint = (a: readonly number[], b: readonly number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     ctx.beginPath();
-    shape.forEach(([u, v], i) => i ? ctx.lineTo(u * canvas.width, v * canvas.height) : ctx.moveTo(u * canvas.width, v * canvas.height));
+    const start = midpoint(points[points.length - 1], points[0]);
+    ctx.moveTo(start[0], start[1]);
+    points.forEach((point, i) => { const next = midpoint(point, points[(i + 1) % points.length]); ctx.quadraticCurveTo(point[0], point[1], next[0], next[1]); });
     ctx.closePath(); ctx.shadowColor = '#39c6ff'; ctx.shadowBlur = 20; ctx.fillStyle = landGradient; ctx.fill();
     ctx.shadowBlur = 5; ctx.strokeStyle = 'rgba(152,238,255,.8)'; ctx.lineWidth = 2; ctx.stroke();
   }
@@ -64,7 +68,11 @@ function makeEarthTexture() {
 function Globe() {
   const globe = useRef<Group>(null);
   const texture = useMemo(makeEarthTexture, []);
-  useFrame((_, delta) => { if (globe.current) globe.current.rotation.y += delta * .075; });
+  useFrame((state, delta) => {
+    if (!globe.current) return;
+    globe.current.rotation.y += delta * .075;
+    globe.current.rotation.x += (state.pointer.y * .055 - globe.current.rotation.x) * delta * .8;
+  });
   useEffect(() => () => texture.dispose(), [texture]);
   return <group ref={globe}>
     <mesh>
@@ -75,7 +83,7 @@ function Globe() {
       <sphereGeometry args={[1.35, 56, 56]} />
       <shaderMaterial transparent depthWrite={false} side={BackSide} blending={AdditiveBlending}
         vertexShader={`varying vec3 vNormal; varying vec3 vViewPosition; void main(){ vec4 mvPosition=modelViewMatrix*vec4(position,1.0); vNormal=normalize(normalMatrix*normal); vViewPosition=normalize(-mvPosition.xyz); gl_Position=projectionMatrix*mvPosition; }`}
-        fragmentShader={`varying vec3 vNormal; varying vec3 vViewPosition; void main(){ float rim=pow(1.0-max(dot(normalize(vNormal),normalize(vViewPosition)),0.0),2.2); gl_FragColor=vec4(0.10,0.55,1.0,rim*0.72); }`} />
+        fragmentShader={`varying vec3 vNormal; varying vec3 vViewPosition; void main(){ float facing=abs(dot(normalize(vNormal),normalize(vViewPosition))); float rim=pow(1.0-clamp(facing,0.0,1.0),2.6); gl_FragColor=vec4(0.10,0.55,1.0,rim*0.92); }`} />
     </mesh>
     <mesh rotation={[1.13, .08, -.22]} scale={[1.39,1,.67]}>
       <torusGeometry args={[1.53, .012, 8, 180]} />
