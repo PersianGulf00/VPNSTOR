@@ -30,14 +30,42 @@ if ! getent ahosts "$SITE_DOMAIN" >/dev/null 2>&1; then
   die "دامنه $SITE_DOMAIN هنوز در DNS resolve نمی‌شود. ابتدا رکورد A/AAAA را به IP این سرور وصل کنید و سپس دوباره اجرا کنید."
 fi
 
-log "نصب وابستگی‌های Ubuntu (Docker، Compose، Nginx و Certbot)"
+log "نصب وابستگی‌های Ubuntu (Docker Engine، Compose، Nginx و Certbot)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl docker.io docker-compose-v2 nginx certbot openssl python3
+apt-get install -y ca-certificates curl nginx certbot openssl python3
+
+# Prefer Docker's official packages, rather than Ubuntu's docker.io/containerd packages.
+# Mixing docker.io (containerd) with Docker's containerd.io causes the conflict seen on
+# hosts that already have download.docker.com configured.
+if ! grep -RqsE 'download\.docker\.com/linux/ubuntu' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null; then
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  DOCKER_CODENAME="${UBUNTU_CODENAME:-$VERSION_CODENAME}"
+  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu %s stable\n' \
+    "$(dpkg --print-architecture)" "$DOCKER_CODENAME" >/etc/apt/sources.list.d/docker.list
+  apt-get update
+fi
+
+if command -v dockerd >/dev/null 2>&1; then
+  # Reuse an existing daemon; add the Compose v2 plugin if it is missing.
+  if ! docker compose version >/dev/null 2>&1; then apt-get install -y docker-compose-plugin; fi
+else
+  # Never remove an unknown container runtime automatically; it may belong to another service.
+  for conflicting_package in containerd runc; do
+    package_status="$(dpkg-query -W -f='${db:Status-Status}' "$conflicting_package" 2>/dev/null || true)"
+    [[ "$package_status" != "installed" ]] || die "$conflicting_package از قبل نصب است و با containerd.io تداخل دارد. آن را خودکار حذف نکردم تا سرویس‌های دیگر آسیب نبینند؛ ابتدا کاربردش را بررسی کنید."
+  done
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
 systemctl enable --now docker
 systemctl enable --now nginx
 need docker
 need openssl
+docker compose version >/dev/null 2>&1 || die "Docker Compose v2 در دسترس نیست."
 
 ENV_FILE="$ROOT_DIR/.env"
 if [[ ! -f "$ENV_FILE" ]]; then
