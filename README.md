@@ -22,8 +22,8 @@ pytest
 
 1. نصب Docker Engine و Compose plugin.
 2. `cp .env.example .env` و تنظیم `BOT_TOKEN`، `ADMIN_IDS` (شناسه عددی تلگرام با کاما) و `POSTGRES_PASSWORD` قوی. مقدار `DATABASE_URL` را به `postgresql+asyncpg://vpnstor:<رمز>@db:5432/vpnstor` تنظیم کنید. فایل `.env` را به Git اضافه نکنید.
-3. اجرا: `docker compose up -d --build` و بررسی `docker compose logs -f bot api` و `curl http://127.0.0.1:8000/health`.
-4. API عمداً فقط روی loopback منتشر است. برای دامنه، Nginx/Caddy را با TLS معتبر به `127.0.0.1:8000` پروکسی کنید؛ گواهی SSL را با ابزار استاندارد سرور بگیرید. ربات فعلاً long polling است؛ webhook تا پیاده‌سازی endpoint امن، تنظیم secret و ثبت webhook ارائه نشده است.
+3. اجرا: `docker compose up -d --build` و بررسی `docker compose logs -f bot api` و `curl http://127.0.0.1:${API_PORT:-18080}/health`.
+4. API عمداً فقط روی loopback منتشر است. برای دامنه، Nginx/Caddy را با TLS معتبر به `127.0.0.1:${API_PORT:-18080}` پروکسی کنید؛ گواهی SSL را با ابزار استاندارد سرور بگیرید. ربات فعلاً long polling است؛ webhook تا پیاده‌سازی endpoint امن، تنظیم secret و ثبت webhook ارائه نشده است.
 5. بکاپ نمونه: `docker compose exec -T db pg_dump -U vpnstor vpnstor | gzip > backup-$(date +%F).sql.gz` و انتقال رمزگذاری‌شده به فضای خارج سرور. زمان‌بندی و آزمون بازیابی را در زیرساخت خود تنظیم کنید.
 
 ## مدل مالی و امنیت
@@ -83,14 +83,14 @@ cp .install.conf.example .install.conf
 sudo bash install.sh
 ```
 
-نصب‌کننده فقط Ubuntu 22.04 و Root را می‌پذیرد، Docker/Compose، Nginx و Certbot را نصب می‌کند، پروژه را در `/opt/vpnstor` قرار می‌دهد، secrets تصادفی می‌سازد و `.env` را فقط در نبودش ایجاد می‌کند. در اجرای دوباره، `.env` و Docker volumes را نگه می‌دارد و مقادیر پرشده را جایگزین نمی‌کند. سرویس migration یک‌باره اجرا می‌شود؛ PostgreSQL/Redis/API بالا می‌آیند. بدون `BOT_TOKEN` کانتینر بات در حالت idle می‌ماند و نصب API را متوقف نمی‌کند. پس از افزودن token: `cd /opt/vpnstor && docker compose up -d --force-recreate bot`.
+نصب‌کننده فقط Ubuntu 22.04 و Root را می‌پذیرد، Docker/Compose را نصب می‌کند و فقط در صورت تنظیم دامنه و آزادبودن/وجود Nginx، Reverse Proxy و Certbot را نصب/پیکربندی می‌کند؛ پروژه را در `/opt/vpnstor-shop` قرار می‌دهد، secrets تصادفی می‌سازد و `.env` را فقط در نبودش ایجاد می‌کند. در اجرای دوباره، `.env` و Docker volumes را نگه می‌دارد و مقادیر پرشده را جایگزین نمی‌کند. سرویس migration یک‌باره اجرا می‌شود؛ PostgreSQL/Redis/API بالا می‌آیند. بدون `BOT_TOKEN` کانتینر بات در حالت idle می‌ماند و نصب API را متوقف نمی‌کند. پس از افزودن token: `cd /opt/vpnstor-shop && docker compose up -d --force-recreate bot`.
 
-دامنه فقط وقتی در `.install.conf` تنظیم شود به Nginx وصل می‌شود. برای TLS باید DNS دامنه به IP سرور اشاره کند، پورت‌های 80/443 باز باشند؛ ایمیل `LETSENCRYPT_EMAIL` اختیاری است و در نبود آن Certbot ثبت‌نام بدون ایمیل را انتخاب می‌کند. اگر صدور گواهی ممکن نباشد، سرویس با هشدار روی HTTP باقی می‌ماند. فایل `.env` و توکن پنل فقط برای root قابل خواندن هستند. توکن مدیر را با دسترسی root از `/opt/vpnstor/.env` بازیابی کنید.
+دامنه فقط وقتی در `.install.conf` تنظیم شود به Nginx وصل می‌شود. برای TLS باید DNS دامنه به IP سرور اشاره کند، پورت‌های 80/443 باز باشند؛ ایمیل `LETSENCRYPT_EMAIL` اختیاری است و در نبود آن Certbot ثبت‌نام بدون ایمیل را انتخاب می‌کند. اگر صدور گواهی ممکن نباشد، سرویس با هشدار روی HTTP باقی می‌ماند. برای کاهش تداخل، Compose نام پروژهٔ یکتای تصادفی و پورت آزاد تصادفی loopback (۲۰۰۰۰ تا ۴۵۰۰۰) می‌گیرد؛ اگر Nginx پورت ۸۰ را در اختیار داشته باشد، vhost پیش‌فرض یا سایت‌های قبلی حذف نمی‌شوند. اگر سرویس غیر-Nginx پورت ۸۰ را گرفته باشد، نصب‌کننده Nginx/SSL را کنار می‌گذارد و آدرس API داخلی را گزارش می‌کند تا reverse proxy فعلی را تنظیم کنید. فایل `.env` و توکن پنل فقط برای root قابل خواندن هستند. توکن مدیر را با دسترسی root از `/opt/vpnstor-shop/.env` بازیابی کنید.
 
 ### مدیریت و پشتیبان‌گیری
 
 ```bash
-cd /opt/vpnstor
+cd /opt/vpnstor-shop
 ./manage.sh {start|stop|restart|status|logs|update|backup|restore FILE|uninstall}
 ```
 
