@@ -7,7 +7,7 @@ case "${1:-}" in
  start) docker compose up -d ;;
  stop) docker compose stop ;;
  restart) docker compose restart ;;
- status) docker compose ps; curl -fsS http://127.0.0.1:8000/health || true ;;
+ status) docker compose ps; API_PORT="$(sed -n 's/^API_PORT=//p' .env | head -n1)"; curl -fsS "http://127.0.0.1:${API_PORT:-18080}/health" || true ;;
  logs) if [[ $# -ge 2 ]]; then docker compose logs -f --tail=200 "$2"; else docker compose logs -f --tail=200; fi ;;
  backup) "$ROOT/scripts/backup.sh" ;;
  restore) [[ $# == 2 ]] || { usage; exit 2; }; RESTORE_CONFIRM="${RESTORE_CONFIRM:-}" "$ROOT/scripts/restore.sh" "$2" ;;

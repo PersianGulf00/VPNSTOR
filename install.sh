@@ -63,7 +63,7 @@ api_free_port() {
   local candidate
   for _ in $(seq 1 100); do
     candidate="$(shuf -i 20000-45000 -n 1)"
-    if ! ss -H -ltn | awk '{print $4}' | grep -Eq "[:.]${candidate}$"; then echo "$candidate"; return 0; fi
+    if [[ "$candidate" != "${API_PORT:-}" && "$candidate" != "${PG_PORT:-}" && "$candidate" != "${REDIS_PORT:-}" ]] && ! ss -H -ltn | awk '{print $4}' | grep -Eq "[:.]${candidate}$"; then echo "$candidate"; return 0; fi
   done
   echo "Could not find an unused local API port." >&2; return 1
 }
@@ -87,12 +87,14 @@ env_set() {
 }
 if [[ ! -f "$ROOT/.env" ]]; then
   cp "$ROOT/.env.example" "$ROOT/.env"
-  DBPW="$(openssl rand -hex 32)"; WEB="$(openssl rand -hex 32)"; HOOK="$(openssl rand -hex 32)"; API_PORT="$(api_free_port)"
+  DBPW="$(openssl rand -hex 32)"; WEB="$(openssl rand -hex 32)"; HOOK="$(openssl rand -hex 32)"; API_PORT="$(api_free_port)"; PG_PORT="$(api_free_port)"; REDIS_PORT="$(api_free_port)"
   if docker volume inspect vpnstor_postgres_data >/dev/null 2>&1; then PROJECT=vpnstor; else PROJECT="vpnstor-shop-$(openssl rand -hex 4)"; fi
   env_set COMPOSE_PROJECT_NAME "$PROJECT"
   env_set API_PORT "$API_PORT"
+  env_set PG_PORT "$PG_PORT"
+  env_set REDIS_PORT "$REDIS_PORT"
   env_set POSTGRES_PASSWORD "$DBPW"
-  env_set DATABASE_URL "postgresql+asyncpg://vpnstor:${DBPW}@db:5432/vpnstor"
+  env_set DATABASE_URL "postgresql+asyncpg://vpnstor:${DBPW}@127.0.0.1:${PG_PORT}/vpnstor"
   env_set ADMIN_WEB_TOKEN "$WEB"
   env_set WEBHOOK_SECRET "$HOOK"
   env_set BACKUP_DIR /var/backups/vpnstor
@@ -123,9 +125,16 @@ set_env_if_empty COMPOSE_PROJECT_NAME vpnstor
 [[ -n "$ADMIN_IDS" ]] && env_set ADMIN_IDS "$ADMIN_IDS"
 API_PORT_CURRENT="$(grep -m1 '^API_PORT=' "$ROOT/.env" | cut -d= -f2- || true)"
 if [[ -z "$API_PORT_CURRENT" ]]; then API_PORT_CURRENT="$(api_free_port)"; set_env_if_empty API_PORT "$API_PORT_CURRENT"; fi
+API_PORT="$API_PORT_CURRENT"
+PG_PORT_CURRENT="$(grep -m1 '^PG_PORT=' "$ROOT/.env" | cut -d= -f2- || true)"
+if [[ -z "$PG_PORT_CURRENT" ]]; then PG_PORT_CURRENT="$(api_free_port)"; set_env_if_empty PG_PORT "$PG_PORT_CURRENT"; fi
+PG_PORT="$PG_PORT_CURRENT"
+REDIS_PORT_CURRENT="$(grep -m1 '^REDIS_PORT=' "$ROOT/.env" | cut -d= -f2- || true)"
+if [[ -z "$REDIS_PORT_CURRENT" ]]; then REDIS_PORT_CURRENT="$(api_free_port)"; set_env_if_empty REDIS_PORT "$REDIS_PORT_CURRENT"; fi
+REDIS_PORT="$REDIS_PORT_CURRENT"
 DBURL="$(grep -m1 '^DATABASE_URL=' "$ROOT/.env" | cut -d= -f2- || true)"
 if [[ -z "$DBURL" || "$DBURL" == *"change-me"* ]]; then
-  env_set DATABASE_URL "postgresql+asyncpg://vpnstor:${DBPW}@db:5432/vpnstor"
+  env_set DATABASE_URL "postgresql+asyncpg://vpnstor:${DBPW}@127.0.0.1:${PG_PORT}/vpnstor"
 fi
 chmod 600 "$ROOT/.env"
 # Ensure the configured database uses the generated PostgreSQL password only on first install.
