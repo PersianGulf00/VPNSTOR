@@ -1,0 +1,5 @@
+# Copy to .install.conf before install.sh when available
+DOMAIN=
+BOT_TOKEN=
+ADMIN_IDS=
+LETSENCRYPT_EMAIL=

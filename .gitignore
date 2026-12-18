@@ -1,0 +1,10 @@
+.env
+.install.conf
+backups/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+postgres_data/
+*.egg-info/
