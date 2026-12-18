@@ -11,6 +11,11 @@ ROOT="${VPNSTOR_ROOT:-/opt/vpnstor-shop}"
 CONF="$SRC/.install.conf"
 DOMAIN=""; BOT_TOKEN=""; ADMIN_IDS=""; LETSENCRYPT_EMAIL=""
 if [[ -f "$CONF" ]]; then set -a; . "$CONF"; set +a; fi
+# Reuse existing credentials on updates when install config omits them.
+if [[ -f "$ROOT/.env" ]]; then
+  [[ -z "$BOT_TOKEN" ]] && BOT_TOKEN="$(sed -n 's/^BOT_TOKEN=//p' "$ROOT/.env" | head -n1)"
+  [[ -z "$ADMIN_IDS" ]] && ADMIN_IDS="$(sed -n 's/^ADMIN_IDS=//p' "$ROOT/.env" | head -n1)"
+fi
 # Collect Telegram credentials first; secrets are entered without terminal echo and never logged.
 if [[ -t 0 ]]; then
   while [[ -z "$BOT_TOKEN" ]]; do

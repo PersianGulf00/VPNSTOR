@@ -9,6 +9,7 @@ from app.db.base import Session
 from app.db.models import User, Category, Product, Order, DepositRequest, WithdrawalRequest, LedgerEntry, LedgerAccount, LedgerTransaction, Ticket, ActivityLog
 from app.services.shop import (ensure_user, create_order, pay_wallet, cancel_order, wallet_balance,
     request_deposit, add_ticket, request_withdrawal, ShopError)
+from app.services.settings import get_setting
 router=Router()
 async def notify_admins(bot,text:str):
     for admin_id in settings.admins:
@@ -31,14 +32,12 @@ async def start(message:Message,state):
             s.add(ActivityLog(actor=f"telegram:{message.from_user.id}",action="user.register",object_type="user",object_id=str(user.id),data={"referrer_id":user.referrer_id}))
         elif user.blocked:
             await message.answer("دسترسی شما به فروشگاه مسدود شده است.");return
-    await message.answer(f"به {settings.shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:",reply_markup=await main_menu())
-@router.message(Command("admin"))
-async def admin(message:Message):
-    if message.from_user.id not in settings.admins: await message.answer("⛔ دسترسی مجاز نیست.");return
-    await message.answer("پنل مدیریت وب: /admin در دامنهٔ سرور (نیازمند ADMIN_WEB_TOKEN).")
+    shop_name=await get_setting("shop_name",settings.shop_name);welcome=await get_setting("welcome_message",f"به {shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:")
+    await message.answer(welcome,reply_markup=await main_menu())
 @router.callback_query(F.data=="home")
 async def home(q:CallbackQuery):
-    await q.message.edit_text(f"به {settings.shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:",reply_markup=await main_menu());await q.answer()
+    shop_name=await get_setting("shop_name",settings.shop_name);welcome=await get_setting("welcome_message",f"به {shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:")
+    await q.message.edit_text(welcome,reply_markup=await main_menu());await q.answer()
 @router.callback_query(F.data.startswith("menu:"))
 async def menu(q:CallbackQuery,state):
     key=q.data.split(":",1)[1]
