@@ -11,7 +11,39 @@ ROOT="${VPNSTOR_ROOT:-/opt/vpnstor-shop}"
 CONF="$SRC/.install.conf"
 DOMAIN=""; BOT_TOKEN=""; ADMIN_IDS=""; LETSENCRYPT_EMAIL=""
 if [[ -f "$CONF" ]]; then set -a; . "$CONF"; set +a; fi
+# Collect Telegram credentials first; secrets are entered without terminal echo and never logged.
+if [[ -t 0 ]]; then
+  while [[ -z "$BOT_TOKEN" ]]; do
+    read -r -s -p "Telegram Bot Token (Enter to install in preparation mode): " BOT_TOKEN; echo
+    [[ -z "$BOT_TOKEN" ]] && break
+    if [[ ! "$BOT_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]{20,}$ ]]; then echo "Token format does not look valid; try again."; BOT_TOKEN=""; fi
+  done
+  while [[ -z "$ADMIN_IDS" ]]; do
+    read -r -p "Numeric Telegram admin ID(s), comma-separated (Enter to skip): " ADMIN_IDS
+    ADMIN_IDS="${ADMIN_IDS//[[:space:]]/}"
+    [[ -z "$ADMIN_IDS" ]] && break
+    if [[ ! "$ADMIN_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then echo "Use numeric Telegram IDs separated by commas."; ADMIN_IDS=""; fi
+  done
+fi
+if [[ -n "$BOT_TOKEN" && ! "$BOT_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]{20,}$ ]]; then echo "Invalid BOT_TOKEN format in .install.conf." >&2; exit 1; fi
+ADMIN_IDS="${ADMIN_IDS//[[:space:]]/}"
+if [[ -n "$ADMIN_IDS" && ! "$ADMIN_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then echo "ADMIN_IDS must be numeric IDs separated by commas." >&2; exit 1; fi
+wait_for_apt_lock() {
+  local waited=0 holders=""
+  while :; do
+    if command -v fuser >/dev/null 2>&1; then
+      holders="$(fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock 2>/dev/null || true)"
+    else
+      holders="$(pgrep -x apt-get || pgrep -x dpkg || true)"
+    fi
+    [[ -z "$holders" ]] && return 0
+    if (( waited % 30 == 0 )); then echo "APT/dpkg is busy (PID(s): ${holders//$'\\n'/ }); safely waiting; lock files will not be removed."; fi
+    if (( waited >= 1800 )); then echo "Timed out waiting for package manager; no lock was removed. Rerun this installer later." >&2; return 1; fi
+    sleep 5; waited=$((waited+5))
+  done
+}
 export DEBIAN_FRONTEND=noninteractive
+wait_for_apt_lock
 apt-get update
 apt-get upgrade -y
 apt-get install -y ca-certificates curl gnupg rsync git openssl gzip cron iproute2
@@ -39,13 +71,33 @@ api_free_port() {
 if [[ "$SRC" != "$ROOT" ]]; then
   rsync -a --delete --exclude='.env' --exclude='.install.conf' --exclude='.venv/' --exclude='backups/' --exclude='__pycache__/' "$SRC/" "$ROOT/"
 else echo "Source is already installed at $ROOT; preserving files in place."; fi
+env_set() {
+  local key="$1" value="$2" line found=0 tmp
+  tmp="$(mktemp "$ROOT/.env.tmp.XXXXXX")"
+  chmod 600 "$tmp"
+  if [[ -f "$ROOT/.env" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ "$line" == "$key="* ]]; then
+        if (( found == 0 )); then printf '%s=%s\n' "$key" "$value" >> "$tmp"; found=1; fi
+      else printf '%s\n' "$line" >> "$tmp"; fi
+    done < "$ROOT/.env"
+  fi
+  if (( found == 0 )); then printf '%s=%s\n' "$key" "$value" >> "$tmp"; fi
+  mv "$tmp" "$ROOT/.env"
+}
 if [[ ! -f "$ROOT/.env" ]]; then
   cp "$ROOT/.env.example" "$ROOT/.env"
   DBPW="$(openssl rand -hex 32)"; WEB="$(openssl rand -hex 32)"; HOOK="$(openssl rand -hex 32)"; API_PORT="$(api_free_port)"
   if docker volume inspect vpnstor_postgres_data >/dev/null 2>&1; then PROJECT=vpnstor; else PROJECT="vpnstor-shop-$(openssl rand -hex 4)"; fi
-  sed -i "s|^COMPOSE_PROJECT_NAME=.*|COMPOSE_PROJECT_NAME=$PROJECT|; s|^API_PORT=.*|API_PORT=$API_PORT|; s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$DBPW|; s|^DATABASE_URL=.*|DATABASE_URL=postgresql+asyncpg://vpnstor:${DBPW}@db:5432/vpnstor|; s|^ADMIN_WEB_TOKEN=.*|ADMIN_WEB_TOKEN=$WEB|; s|^WEBHOOK_SECRET=.*|WEBHOOK_SECRET=$HOOK|; s|^BACKUP_DIR=.*|BACKUP_DIR=/var/backups/vpnstor|" "$ROOT/.env"
-  [[ -n "$BOT_TOKEN" ]] && sed -i "s|^BOT_TOKEN=.*|BOT_TOKEN=$BOT_TOKEN|" "$ROOT/.env"
-  [[ -n "$ADMIN_IDS" ]] && sed -i "s|^ADMIN_IDS=.*|ADMIN_IDS=$ADMIN_IDS|" "$ROOT/.env"
+  env_set COMPOSE_PROJECT_NAME "$PROJECT"
+  env_set API_PORT "$API_PORT"
+  env_set POSTGRES_PASSWORD "$DBPW"
+  env_set DATABASE_URL "postgresql+asyncpg://vpnstor:${DBPW}@db:5432/vpnstor"
+  env_set ADMIN_WEB_TOKEN "$WEB"
+  env_set WEBHOOK_SECRET "$HOOK"
+  env_set BACKUP_DIR /var/backups/vpnstor
+  [[ -n "$BOT_TOKEN" ]] && env_set BOT_TOKEN "$BOT_TOKEN"
+  [[ -n "$ADMIN_IDS" ]] && env_set ADMIN_IDS "$ADMIN_IDS"
   chmod 600 "$ROOT/.env"
 else
   # Existing settings and credentials are intentionally retained on reinstall.
@@ -56,8 +108,8 @@ set_env_if_empty() {
   local key="$1" value="$2"
   if grep -q "^${key}=" "$ROOT/.env"; then
     local old; old="$(grep -m1 "^${key}=" "$ROOT/.env" | cut -d= -f2-)"
-    if [[ -z "$old" ]]; then sed -i "s|^${key}=.*|${key}=${value}|" "$ROOT/.env"; fi
-  else echo "${key}=${value}" >> "$ROOT/.env"; fi
+    if [[ -z "$old" ]]; then env_set "$key" "$value"; fi
+  else env_set "$key" "$value"; fi
 }
 DBPW="$(grep -m1 '^POSTGRES_PASSWORD=' "$ROOT/.env" | cut -d= -f2- || true)"
 if [[ -z "$DBPW" ]]; then DBPW="$(openssl rand -hex 32)"; set_env_if_empty POSTGRES_PASSWORD "$DBPW"; fi
@@ -67,11 +119,13 @@ set_env_if_empty ADMIN_WEB_TOKEN "$(openssl rand -hex 32)"
 set_env_if_empty WEBHOOK_SECRET "$(openssl rand -hex 32)"
 set_env_if_empty BACKUP_DIR /var/backups/vpnstor
 set_env_if_empty COMPOSE_PROJECT_NAME vpnstor
+[[ -n "$BOT_TOKEN" ]] && env_set BOT_TOKEN "$BOT_TOKEN"
+[[ -n "$ADMIN_IDS" ]] && env_set ADMIN_IDS "$ADMIN_IDS"
 API_PORT_CURRENT="$(grep -m1 '^API_PORT=' "$ROOT/.env" | cut -d= -f2- || true)"
 if [[ -z "$API_PORT_CURRENT" ]]; then API_PORT_CURRENT="$(api_free_port)"; set_env_if_empty API_PORT "$API_PORT_CURRENT"; fi
 DBURL="$(grep -m1 '^DATABASE_URL=' "$ROOT/.env" | cut -d= -f2- || true)"
 if [[ -z "$DBURL" || "$DBURL" == *"change-me"* ]]; then
-  if grep -q '^DATABASE_URL=' "$ROOT/.env"; then sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgresql+asyncpg://vpnstor:${DBPW}@db:5432/vpnstor|" "$ROOT/.env"; else echo "DATABASE_URL=postgresql+asyncpg://vpnstor:${DBPW}@db:5432/vpnstor" >> "$ROOT/.env"; fi
+  env_set DATABASE_URL "postgresql+asyncpg://vpnstor:${DBPW}@db:5432/vpnstor"
 fi
 chmod 600 "$ROOT/.env"
 # Ensure the configured database uses the generated PostgreSQL password only on first install.
