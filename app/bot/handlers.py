@@ -31,20 +31,20 @@ async def start(message:Message,state):
             s.add(ActivityLog(actor=f"telegram:{message.from_user.id}",action="user.register",object_type="user",object_id=str(user.id),data={"referrer_id":user.referrer_id}))
         elif user.blocked:
             await message.answer("دسترسی شما به فروشگاه مسدود شده است.");return
-    await message.answer(f"به {settings.shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:",reply_markup=main_menu())
+    await message.answer(f"به {settings.shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:",reply_markup=await main_menu())
 @router.message(Command("admin"))
 async def admin(message:Message):
     if message.from_user.id not in settings.admins: await message.answer("⛔ دسترسی مجاز نیست.");return
     await message.answer("پنل مدیریت وب: /admin در دامنهٔ سرور (نیازمند ADMIN_WEB_TOKEN).")
 @router.callback_query(F.data=="home")
 async def home(q:CallbackQuery):
-    await q.message.edit_text(f"به {settings.shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:",reply_markup=main_menu());await q.answer()
+    await q.message.edit_text(f"به {settings.shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:",reply_markup=await main_menu());await q.answer()
 @router.callback_query(F.data.startswith("menu:"))
 async def menu(q:CallbackQuery,state):
     key=q.data.split(":",1)[1]
-    if key in {"shop","premium","stars","ton","nft","account"}:
+    if key in {"shop","premium","stars","ton","nft","gifts","account","star_services"}:
         async with Session() as s:
-            cat_key={"premium":"premium","stars":"stars","ton":"ton","nft":"nft","account":"digital"}.get(key)
+            cat_key={"premium":"premium","stars":"stars","star_services":"stars","ton":"ton","nft":"nft","gifts":"gifts","account":"digital"}.get(key)
             stmt=select(Product).where(Product.active.is_(True)).order_by(Product.id)
             if cat_key and key!="shop": stmt=stmt.join(Category).where(Category.key==cat_key)
             products=(await s.scalars(stmt)).all()
@@ -58,6 +58,12 @@ async def menu(q:CallbackQuery,state):
             u=await s.scalar(select(User).where(User.telegram_id==q.from_user.id)); rows=(await s.scalars(select(Order).where(Order.user_id==u.id).order_by(Order.id.desc()).limit(10))).all() if u else []
         kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=f"{o.tracking_code} · {o.status} · {o.amount_minor:,}",callback_data=f"order:{o.id}")] for o in rows]+[[InlineKeyboardButton(text="⬅️ بازگشت",callback_data="home")]])
         await q.message.edit_text("📜 سفارش‌های من" if rows else "سفارشی ثبت نشده است.",reply_markup=kb)
+    elif key=="transactions":
+        async with Session() as s:
+            u=await s.scalar(select(User).where(User.telegram_id==q.from_user.id))
+            rows=(await s.execute(select(LedgerEntry.amount_minor,LedgerTransaction.reference,LedgerTransaction.created_at).join(LedgerAccount,LedgerEntry.account_id==LedgerAccount.id).join(LedgerTransaction,LedgerEntry.transaction_id==LedgerTransaction.id).where(LedgerAccount.owner_type=="user",LedgerAccount.owner_id==str(u.id)).order_by(LedgerEntry.id.desc()).limit(15))).all() if u else []
+        text="\n".join(f"{r.reference}: {r.amount_minor:+,} · {r.created_at:%Y-%m-%d}" for r in rows) or "گردشی ثبت نشده است."
+        await q.message.edit_text("📋 گردش مالی اخیر\n"+text,reply_markup=back())
     elif key=="wallet":
         async with Session() as s:
             u=await s.scalar(select(User).where(User.telegram_id==q.from_user.id));bal=await wallet_balance(s,u.id) if u else 0
@@ -172,6 +178,6 @@ async def ticket_message(m:Message,state):
     await state.clear();await m.answer(f"تیکت #{t.id} ثبت شد.")
     await notify_admins(m.bot,f"تیکت جدید #{t.id} از کاربر {m.from_user.id}")
 @router.message(Command("cancel"))
-async def cancel_flow(m:Message,state): await state.clear();await m.answer("عملیات لغو شد.",reply_markup=main_menu())
+async def cancel_flow(m:Message,state): await state.clear();await m.answer("عملیات لغو شد.",reply_markup=await main_menu())
 @router.message()
-async def fallback(m:Message): await m.answer("از منوی ربات استفاده کنید یا /cancel برای خروج از عملیات.",reply_markup=main_menu())
+async def fallback(m:Message): await m.answer("از منوی ربات استفاده کنید یا /cancel برای خروج از عملیات.",reply_markup=await main_menu())

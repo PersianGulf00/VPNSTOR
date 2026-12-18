@@ -4,14 +4,14 @@ from app.main import app
 from app.admin import db
 from app.core.config import settings
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from app.db.models import Base,User
+from app.db.models import Base,User,MenuButton
 @pytest.fixture
 async def session():
     engine=create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as c: await c.run_sync(Base.metadata.create_all)
     maker=async_sessionmaker(engine,expire_on_commit=False)
     async with maker() as s:
-        s.add(User(telegram_id=77));await s.commit();yield s
+        s.add_all([User(telegram_id=77),MenuButton(key="shop",label="فروشگاه",style="primary",sort_order=0,active=True,wide=True)]);await s.commit();yield s
     await engine.dispose()
 @pytest.mark.asyncio
 async def test_admin_api_requires_token_and_accepts_configured_token(session,monkeypatch):
@@ -35,5 +35,10 @@ async def test_admin_api_requires_token_and_accepts_configured_token(session,mon
             assert listing.json()[0]["price_minor"]==28000 and listing.json()[0]["stock"]==4
             blocked=await client.post("/api/admin/users/1/block",json={"blocked":True},headers=headers)
             assert blocked.status_code==200
+            menu=await client.get("/api/admin/menu",headers=headers)
+            assert menu.status_code==200 and menu.json()[0]["key"]=="shop"
+            themed=await client.patch("/api/admin/menu/shop",json={"label":"فروشگاه ویژه","style":"success","icon_custom_emoji_id":"5368324170671202286","wide":True},headers=headers)
+            assert themed.status_code==200
+            assert (await client.get("/api/admin/menu",headers=headers)).json()[0]["icon_custom_emoji_id"]=="5368324170671202286"
     finally:
         app.dependency_overrides.clear()

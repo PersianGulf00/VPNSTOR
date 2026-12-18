@@ -1,4 +1,4 @@
-aiogram>=3.13,<3.24
+aiogram>=3.34,<4
 SQLAlchemy[asyncio]>=2.0,<3
 asyncpg>=0.29
 aiosqlite>=0.20

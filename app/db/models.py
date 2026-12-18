@@ -101,6 +101,16 @@ class ReferralReward(Base):
     referred_id: Mapped[int]=mapped_column(ForeignKey("users.id"), unique=True)
     amount_minor: Mapped[int]=mapped_column(BigInteger)
     status: Mapped[str]=mapped_column(String(24), default="pending")
+class MenuButton(Base):
+    __tablename__="menu_buttons"
+    id: Mapped[int]=mapped_column(Integer, primary_key=True)
+    key: Mapped[str]=mapped_column(String(64), unique=True, index=True)
+    label: Mapped[str]=mapped_column(String(80))
+    style: Mapped[str]=mapped_column(String(12), default="primary")
+    icon_custom_emoji_id: Mapped[str|None]=mapped_column(String(64), nullable=True)
+    sort_order: Mapped[int]=mapped_column(Integer, default=0)
+    active: Mapped[bool]=mapped_column(Boolean, default=True)
+    wide: Mapped[bool]=mapped_column(Boolean, default=False)
 class StoreSetting(Base):
     __tablename__="store_settings"
     key: Mapped[str]=mapped_column(String(100), primary_key=True)
