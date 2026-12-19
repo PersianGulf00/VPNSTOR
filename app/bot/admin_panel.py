@@ -46,9 +46,9 @@ async def dashboard_text():
         pending_deposits=await s.scalar(select(func.count(DepositRequest.id)).where(DepositRequest.status=="pending")) or 0
         pending_withdrawals=await s.scalar(select(func.count(WithdrawalRequest.id)).where(WithdrawalRequest.status=="pending")) or 0
         open_tickets=await s.scalar(select(func.count(Ticket.id)).where(Ticket.status.in_(["open","answered"]))) or 0
-    return ("🛠 پنل مدیریت فروشگاه\\n" f"👥 کاربران: {users}  ·  🧾 کل سفارش‌ها: {orders}\\n"
-            f"⏳ سفارش‌های جاری: {pending_orders}  ·  💰 واریزهای منتظر: {pending_deposits}\\n"
-            f"📤 برداشت‌های منتظر: {pending_withdrawals}  ·  🎫 تیکت‌های باز: {open_tickets}\\n\\n"
+    return ("🛠 پنل مدیریت فروشگاه\n" f"👥 کاربران: {users}  ·  🧾 کل سفارش‌ها: {orders}\n"
+            f"⏳ سفارش‌های جاری: {pending_orders}  ·  💰 واریزهای منتظر: {pending_deposits}\n"
+            f"📤 برداشت‌های منتظر: {pending_withdrawals}  ·  🎫 تیکت‌های باز: {open_tickets}\n\n"
             "یک بخش را برای مدیریت انتخاب کنید:")
 
 async def admin_role(tg_id:int)->str|None:
