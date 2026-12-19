@@ -31,11 +31,25 @@ def button(text,data,style=None,emoji_id=None):
     return InlineKeyboardButton(**args)
 def markup(rows): return InlineKeyboardMarkup(inline_keyboard=rows)
 def admin_home(role):
-    sections=[("orders","🧾 سفارش‌ها"),("products","🛍 محصولات"),("menu","🎨 ظاهر منو"),("users","👥 کاربران"),("deposits","➕ واریزها"),("withdrawals","📤 برداشت‌ها"),("tickets","🎫 تیکت‌ها"),("reports","📊 گزارش مالی"),("payments","💳 پرداخت‌ها"),("settings","⚙️ تنظیمات"),("admins","🛡 مدیران"),("activity","📝 رویدادها")]
-    rows=[[button("📌 داشبورد","adm:home", "primary")]]
+    sections=[("orders","🧾 سفارش‌ها"),("products","🛍 محصولات"),("menu","🎨 ویرایش منو"),("users","👥 کاربران"),("deposits","➕ واریزها"),("withdrawals","📤 برداشت‌ها"),("tickets","🎫 پشتیبانی"),("reports","📊 گزارش مالی"),("payments","💳 پرداخت‌ها"),("settings","⚙️ تنظیمات فروشگاه"),("admins","🛡 مدیران"),("activity","📝 رویدادها")]
     visible=[(k,t) for k,t in sections if role=="owner" or k in ROLE_ACCESS.get(role,set())]
-    rows.extend([[button(t,f"adm:{k}")] for k,t in visible])
+    rows=[[button("📌 داشبورد / تازه‌سازی","adm:home", "primary")]]
+    pairs=[button(t,f"adm:{k}") for k,t in visible]
+    rows.extend([pairs[i:i+2] for i in range(0,len(pairs),2)])
     return markup(rows)
+
+async def dashboard_text():
+    async with Session() as s:
+        users=await s.scalar(select(func.count(User.id))) or 0
+        orders=await s.scalar(select(func.count(Order.id))) or 0
+        pending_orders=await s.scalar(select(func.count(Order.id)).where(Order.status.in_(["awaiting_payment","processing","awaiting_admin","delivering"]))) or 0
+        pending_deposits=await s.scalar(select(func.count(DepositRequest.id)).where(DepositRequest.status=="pending")) or 0
+        pending_withdrawals=await s.scalar(select(func.count(WithdrawalRequest.id)).where(WithdrawalRequest.status=="pending")) or 0
+        open_tickets=await s.scalar(select(func.count(Ticket.id)).where(Ticket.status.in_(["open","answered"]))) or 0
+    return ("🛠 پنل مدیریت فروشگاه\\n" f"👥 کاربران: {users}  ·  🧾 کل سفارش‌ها: {orders}\\n"
+            f"⏳ سفارش‌های جاری: {pending_orders}  ·  💰 واریزهای منتظر: {pending_deposits}\\n"
+            f"📤 برداشت‌های منتظر: {pending_withdrawals}  ·  🎫 تیکت‌های باز: {open_tickets}\\n\\n"
+            "یک بخش را برای مدیریت انتخاب کنید:")
 
 async def admin_role(tg_id:int)->str|None:
     if tg_id in settings.admins: return "owner"
@@ -52,7 +66,7 @@ async def log(s,actor,action,kind,obj,data=None):
 async def admin_start(m:Message,state):
     await state.clear();role=await admin_role(m.from_user.id)
     if not role: await m.answer("⛔ دسترسی پنل مدیریت برای این شناسه فعال نیست.");return
-    await m.answer("🛡 پنل مدیریت فروشگاه\nاز گزینه‌ها استفاده کنید:",reply_markup=admin_home(role))
+    await m.answer(await dashboard_text(),reply_markup=admin_home(role))
 
 @router.callback_query(F.data.startswith("adm:"))
 async def admin_actions(q:CallbackQuery,state):
@@ -71,9 +85,7 @@ async def admin_actions(q:CallbackQuery,state):
     elif action.startswith("admin-"): section="admins"
     if section and not await permitted(q.from_user.id,section): await q.answer("این بخش برای نقش شما مجاز نیست",show_alert=True);return
     if action in {"home","cancel"}:
-        await state.clear();await q.message.edit_text("🛡 پنل مدیریت فروشگاه",reply_markup=admin_home(role));await q.answer();return
-    if action=="home":
-        await q.message.edit_text("🛡 پنل مدیریت فروشگاه",reply_markup=admin_home(role));await q.answer();return
+        await state.clear();await q.message.edit_text(await dashboard_text(),reply_markup=admin_home(role));await q.answer("داشبورد به‌روزرسانی شد");return
     if action=="orders":
         async with Session() as s: rows=(await s.scalars(select(Order).order_by(Order.id.desc()).limit(30))).all()
         kb=[[button(f"{o.tracking_code} · {o.status} · {o.amount_minor:,}",f"adm:order:{o.id}")] for o in rows]

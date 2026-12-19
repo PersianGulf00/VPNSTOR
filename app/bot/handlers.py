@@ -11,6 +11,12 @@ from app.services.shop import (ensure_user, create_order, pay_wallet, cancel_ord
     request_deposit, add_ticket, request_withdrawal, ShopError)
 from app.services.settings import get_setting
 router=Router()
+async def menu_for_telegram_user(telegram_id:int):
+    kb=await main_menu()
+    from app.bot.admin_panel import admin_role
+    if await admin_role(telegram_id):
+        kb.inline_keyboard.append([InlineKeyboardButton(text="🛠 پنل مدیریت",callback_data="adm:home",style="primary")])
+    return kb
 async def notify_admins(bot,text:str):
     for admin_id in settings.admins:
         try: await bot.send_message(admin_id,text)
@@ -33,11 +39,11 @@ async def start(message:Message,state):
         elif user.blocked:
             await message.answer("دسترسی شما به فروشگاه مسدود شده است.");return
     shop_name=await get_setting("shop_name",settings.shop_name);welcome=await get_setting("welcome_message",f"به {shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:")
-    await message.answer(welcome,reply_markup=await main_menu())
+    await message.answer(welcome,reply_markup=await menu_for_telegram_user(message.from_user.id))
 @router.callback_query(F.data=="home")
 async def home(q:CallbackQuery):
     shop_name=await get_setting("shop_name",settings.shop_name);welcome=await get_setting("welcome_message",f"به {shop_name} خوش آمدید.\nاز منو خدمات مورد نیاز را انتخاب کنید:")
-    await q.message.edit_text(welcome,reply_markup=await main_menu());await q.answer()
+    await q.message.edit_text(welcome,reply_markup=await menu_for_telegram_user(q.from_user.id));await q.answer()
 @router.callback_query(F.data.startswith("menu:"))
 async def menu(q:CallbackQuery,state):
     key=q.data.split(":",1)[1]
@@ -177,6 +183,6 @@ async def ticket_message(m:Message,state):
     await state.clear();await m.answer(f"تیکت #{t.id} ثبت شد.")
     await notify_admins(m.bot,f"تیکت جدید #{t.id} از کاربر {m.from_user.id}")
 @router.message(Command("cancel"))
-async def cancel_flow(m:Message,state): await state.clear();await m.answer("عملیات لغو شد.",reply_markup=await main_menu())
+async def cancel_flow(m:Message,state): await state.clear();await m.answer("عملیات لغو شد.",reply_markup=await menu_for_telegram_user(m.from_user.id))
 @router.message()
-async def fallback(m:Message): await m.answer("از منوی ربات استفاده کنید یا /cancel برای خروج از عملیات.",reply_markup=await main_menu())
+async def fallback(m:Message): await m.answer("از منوی ربات استفاده کنید یا /cancel برای خروج از عملیات.",reply_markup=await menu_for_telegram_user(m.from_user.id))
